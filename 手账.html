@@ -1,0 +1,1601 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>我的 3D 手账本</title>
+  <style>
+    :root {
+      --bg: #f4efe6;
+      --paper: #fffdf8;
+      --ink: #3d3a34;
+      --muted: #8a8275;
+      --line: #e4dccd;
+      --accent: #8aa87c;
+      --accent-dark: #6d8b60;
+      --danger: #c97b6e;
+      --danger-bg: #f7e6e2;
+      --shadow: 0 12px 32px rgba(61, 58, 52, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 20px 24px;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      color: var(--ink);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(rgba(140, 125, 100, 0.05) 1px, transparent 1px),
+        radial-gradient(rgba(140, 125, 100, 0.04) 1px, transparent 1px);
+      background-size: 18px 18px, 24px 24px;
+      background-position: 0 0, 9px 9px;
+      min-height: 100vh;
+    }
+
+    /* ===== 视图切换 ===== */
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* ===== 手账选择界面（书架） ===== */
+    #homeView {
+      max-width: 1700px;
+      margin: 0 auto;
+    }
+    #homeHeader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 14px 18px;
+      background: rgba(255, 253, 248, 0.86);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: 0 4px 14px rgba(61, 58, 52, 0.06);
+      backdrop-filter: blur(6px);
+      margin-bottom: 18px;
+    }
+    #homeHeader h1 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: 1px;
+    }
+    #homeHeader .home-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: 8px;
+      font-weight: 400;
+    }
+    #homeNewBtn {
+      padding: 8px 18px;
+      border: 1px dashed #bfb5a3;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 13px;
+    }
+    #homeNewBtn:hover {
+      border-color: var(--accent);
+      color: var(--accent-dark);
+      background: rgba(138, 168, 124, 0.08);
+    }
+    #homeGrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 22px;
+    }
+    .shelf-card {
+      position: relative;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+      box-shadow: 0 6px 18px rgba(61, 58, 52, 0.08);
+      display: flex;
+      flex-direction: column;
+    }
+    .shelf-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 14px 30px rgba(61, 58, 52, 0.16);
+      border-color: var(--accent);
+    }
+    .shelf-cover {
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      background:
+        repeating-linear-gradient(90deg, rgba(120,90,55,0.08) 0 2px, transparent 2px 14px),
+        linear-gradient(180deg, #d8c6ab 0%, #bda88c 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+    .shelf-cover img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .shelf-cover .shelf-placeholder {
+      font-size: 34px;
+      opacity: 0.55;
+      color: #6b5540;
+      user-select: none;
+    }
+    .shelf-cover .shelf-enter-tip {
+      position: absolute;
+      inset: 0;
+      background: rgba(30, 25, 20, 0.45);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      letter-spacing: 2px;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+    .shelf-card:hover .shelf-enter-tip { opacity: 1; }
+    .shelf-info {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .shelf-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .shelf-meta {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .shelf-ops {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      display: flex;
+      gap: 6px;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+    .shelf-card:hover .shelf-ops { opacity: 1; }
+    .shelf-ops button {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.5);
+      background: rgba(30, 25, 20, 0.55);
+      color: #fff;
+      cursor: pointer;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .shelf-ops button:hover { background: rgba(30, 25, 20, 0.8); }
+    .shelf-ops button.shelf-del:hover { background: var(--danger); }
+    .shelf-empty {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 70px 20px;
+      color: var(--muted);
+      font-size: 14px;
+      background: rgba(255,253,248,0.7);
+      border: 1px dashed var(--line);
+      border-radius: 16px;
+    }
+
+    /* ===== 编辑界面 ===== */
+    #bookBar, #toolbar, #tocArea {
+      max-width: 1700px;
+      margin: 0 auto 10px;
+      background: rgba(255, 253, 248, 0.86);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: 0 4px 14px rgba(61, 58, 52, 0.06);
+      backdrop-filter: blur(6px);
+    }
+    #bookBar {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 10px 14px;
+    }
+    #bookBar > span { font-size: 13px; color: var(--muted); letter-spacing: 0.5px; }
+    #bookTabs { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .book-tab {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 6px 12px; border: 1px solid var(--line);
+      border-radius: 10px 10px 4px 4px; background: var(--paper);
+      font-size: 13px; color: var(--ink);
+      transition: all 0.18s ease;
+      box-shadow: 0 2px 6px rgba(61, 58, 52, 0.04);
+      cursor: grab;
+      user-select: none;
+    }
+    .book-tab:active { cursor: grabbing; }
+    .book-tab.active {
+      background: var(--accent); border-color: var(--accent-dark);
+      color: #fff; font-weight: 600;
+      box-shadow: 0 4px 12px rgba(109, 139, 96, 0.28);
+    }
+    .book-tab .book-name { cursor: pointer; }
+    .book-tab .book-op {
+      padding: 0 3px; border: none; background: transparent;
+      cursor: pointer; font-size: 12px; color: inherit; opacity: 0.65;
+    }
+    .book-tab .book-op:hover { opacity: 1; color: var(--danger); }
+    .book-tab.active .book-op:hover { color: #ffe0da; }
+
+    #newBookBtn {
+      padding: 6px 14px; border: 1px dashed #bfb5a3; border-radius: 10px;
+      background: transparent; color: var(--muted); cursor: pointer; font-size: 13px;
+    }
+    #newBookBtn:hover { border-color: var(--accent); color: var(--accent-dark); background: rgba(138, 168, 124, 0.08); }
+
+    #homeBtn {
+      padding: 6px 14px; border: 1px solid var(--line); border-radius: 10px;
+      background: #f3efe2; color: var(--ink); cursor: pointer; font-size: 13px;
+    }
+    #homeBtn:hover { border-color: #cfc4b0; transform: translateY(-1px); box-shadow: 0 4px 10px rgba(61,58,52,0.08); }
+
+    #toolbar {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 10px 14px;
+    }
+    #toolbar input, #toolbar button {
+      padding: 7px 14px; border: 1px solid var(--line); border-radius: 10px;
+      background: var(--paper); color: var(--ink); cursor: pointer; font-size: 13px;
+      transition: all 0.18s ease;
+    }
+    #toolbar button:hover, #toolbar input:hover {
+      border-color: #cfc4b0; transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(61, 58, 52, 0.08);
+    }
+    #saveBtn { background: var(--accent); border-color: var(--accent-dark); color: #fff; font-weight: 600; }
+    #coverBtn { background: #f6e9e4; border-color: #e5cfc6; }
+    #exportBtn { background: #e9ecf6; border-color: #d2d8ea; }
+    #importZipBtn { background: #e9f3e6; border-color: #cfe0c8; }
+    #pdfBtn { background: #f3efe2; border-color: #e1d9c2; }
+    #previewBtn { background: #f0e9f7; border-color: #d9cdea; }
+    #gridBtn { background: #e8f0f7; border-color: #c9dbe9; }
+    #clearBtn { color: var(--danger); border-color: #e5cfc9; }
+    #jumpInput { width: 72px; text-align: center; }
+
+    #status { color: var(--muted); font-size: 13px; margin-left: 4px; }
+    #status.dirty { color: #b07d3a; font-weight: 600; }
+
+    #tocArea { padding: 12px 14px; }
+    #tocHeader { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    #tocHeader span { font-size: 13px; font-weight: 600; color: var(--ink); }
+    #tocHeader button {
+      padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px;
+      background: var(--paper); color: var(--ink); cursor: pointer; font-size: 12px;
+    }
+    #tocList { display: flex; flex-wrap: wrap; gap: 8px; }
+    .toc-item {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 5px 10px; background: #faf5e8; border: 1px solid #e8dfc9;
+      border-radius: 6px 10px 10px 6px; font-size: 12px;
+      cursor: grab; user-select: none; transition: all 0.18s ease;
+    }
+    .toc-item:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(61, 58, 52, 0.1); }
+    .toc-item .toc-title { cursor: pointer; color: #4f6a44; text-decoration: underline; text-underline-offset: 2px; }
+    .toc-item .toc-op { border: none; background: transparent; cursor: pointer; color: var(--muted); font-size: 11px; padding: 0 2px; }
+    .toc-item .toc-op:hover { color: var(--danger); }
+    .sortable-ghost { opacity: 0.35; background: #e8e0d5; border-style: dashed; }
+
+    #pageList { max-width: 1700px; margin: 0 auto 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .page-item {
+      display: flex; align-items: center; gap: 4px;
+      padding: 4px 8px; background: rgba(255, 253, 248, 0.9);
+      border: 1px solid var(--line); border-radius: 8px;
+      font-size: 11px; color: var(--muted); cursor: grab; user-select: none;
+    }
+    .page-item button {
+      padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px;
+      background: var(--paper); color: var(--muted); cursor: pointer; font-size: 10px;
+    }
+
+    #book {
+      max-width: 1700px;
+      margin: 0 auto;
+      height: 84vh;
+      min-height: 720px;
+      border-radius: 20px;
+      overflow: hidden;
+      position: relative;
+      background-color: #c9b79c;
+      background-image:
+        repeating-linear-gradient(
+          90deg,
+          rgba(120, 90, 55, 0.08) 0px,
+          rgba(120, 90, 55, 0.08) 2px,
+          transparent 2px,
+          transparent 14px
+        ),
+        repeating-linear-gradient(
+          0deg,
+          rgba(90, 65, 35, 0.04) 0px,
+          rgba(90, 65, 35, 0.04) 1px,
+          transparent 1px,
+          transparent 22px
+        ),
+        radial-gradient(ellipse at 50% 30%, rgba(255, 255, 255, 0.35), transparent 65%),
+        linear-gradient(180deg, #d8c6ab 0%, #bda88c 100%);
+      box-shadow:
+        var(--shadow),
+        inset 0 2px 0 rgba(255, 255, 255, 0.25),
+        inset 0 -18px 30px rgba(50, 35, 20, 0.12);
+      border: 1px solid rgba(100, 80, 55, 0.25);
+    }
+    #book::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      box-shadow:
+        inset 22px 0 30px -18px rgba(60, 40, 20, 0.22),
+        inset -22px 0 30px -18px rgba(60, 40, 20, 0.22);
+    }
+
+    #lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(30, 25, 20, 0.88);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 24px;
+      backdrop-filter: blur(4px);
+    }
+    #lightbox.open { display: flex; }
+    #lightbox img {
+      max-width: 92vw;
+      max-height: 78vh;
+      border-radius: 8px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+      background: #fff;
+    }
+    #lightboxBar {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #f0e9dc;
+      font-size: 13px;
+    }
+    #lightboxBar button {
+      padding: 6px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    #lightboxBar button:hover { background: rgba(255, 255, 255, 0.24); }
+
+    /* ===== 全部页面网格预览 ===== */
+    #gridOverlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(30, 25, 20, 0.92);
+      display: none;
+      z-index: 1000;
+      padding: 24px;
+      overflow-y: auto;
+      backdrop-filter: blur(4px);
+    }
+    #gridOverlay.open { display: block; }
+    #gridHeader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 1400px;
+      margin: 0 auto 16px;
+      color: #f0e9dc;
+      font-size: 14px;
+    }
+    #gridHeader button {
+      padding: 6px 14px;
+      border: 1px solid rgba(255,255,255,0.3);
+      border-radius: 8px;
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    #gridHeader button:hover { background: rgba(255,255,255,0.24); }
+    #gridList {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 16px;
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+    .grid-card {
+      background: #fffdf8;
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+    }
+    .grid-card:hover { transform: translateY(-3px); border-color: var(--accent); }
+    .grid-card.current { border-color: #f0c36a; }
+    .grid-card img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      object-fit: cover;
+      background: #e8e0d5;
+    }
+    .grid-card .grid-meta {
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .grid-card .grid-meta .grid-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .grid-empty {
+      color: #d8cfc0;
+      text-align: center;
+      padding: 60px 0;
+      font-size: 14px;
+      grid-column: 1 / -1;
+    }
+
+    @media (max-width: 768px) {
+      body { padding: 10px; }
+      #bookBar, #toolbar, #tocArea { padding: 8px 10px; border-radius: 12px; }
+      #toolbar input, #toolbar button { padding: 6px 10px; font-size: 12px; }
+      #book { height: 72vh; min-height: 520px; border-radius: 14px; }
+      #gridList { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+      #gridOverlay { padding: 14px; }
+      #homeGrid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ===== 手账选择界面（书架） ===== -->
+  <div id="homeView" class="view active">
+    <div id="homeHeader">
+      <h1>📚 我的手账本 <span class="home-sub" id="homeSub"></span></h1>
+      <button id="homeNewBtn">＋ 新建手账</button>
+    </div>
+    <div id="homeGrid"></div>
+  </div>
+
+  <!-- ===== 编辑界面 ===== -->
+  <div id="editorView" class="view">
+    <div id="bookBar">
+      <button id="homeBtn">🏠 返回书架</button>
+      <span>我的手账本</span>
+      <div id="bookTabs"></div>
+      <button id="newBookBtn">＋ 新建手账</button>
+    </div>
+
+    <div id="toolbar">
+      <input type="file" id="fileInput" accept="image/*" multiple>
+      <button id="saveBtn">💾 保存手账</button>
+      <button id="coverBtn">更换封面</button>
+      <button id="exportBtn">📦 导出 ZIP</button>
+      <button id="importZipBtn">📥 导入 ZIP</button>
+      <button id="pdfBtn">📄 导出 PDF</button>
+      <button id="previewBtn">🔍 预览当前页</button>
+      <button id="gridBtn">🗂 全部页面预览</button>
+      <button id="clearBtn">清空当前本</button>
+      <input type="number" id="jumpInput" placeholder="页码" min="1">
+      <button id="jumpBtn">跳转</button>
+      <button id="exportCfgBtn">🧾 导出完整备份</button>
+      <button id="importCfgBtn">📥 导入完整备份</button>
+      <span id="status">选择图片后追加，拖拽标签排序</span>
+    </div>
+
+    <div id="tocArea">
+      <div id="tocHeader">
+        <span>📑 目录</span>
+        <button id="addTocBtn">＋ 添加目录条目</button>
+      </div>
+      <div id="tocList"></div>
+    </div>
+
+    <div id="pageList"></div>
+    <div id="book"></div>
+  </div>
+
+  <div id="lightbox">
+    <img id="lightboxImg" alt="放大预览">
+    <div id="lightboxBar">
+      <button id="previewPrevBtn">← 上一页</button>
+      <span id="previewInfo">1 / 1</span>
+      <button id="previewNextBtn">下一页 →</button>
+      <button id="previewCloseBtn">关闭 (Esc)</button>
+    </div>
+  </div>
+
+  <div id="gridOverlay">
+    <div id="gridHeader">
+      <span id="gridTitle">全部页面</span>
+      <button id="gridCloseBtn">关闭 (Esc)</button>
+    </div>
+    <div id="gridList"></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <script type="module">
+    import { createFolio } from 'https://esm.sh/postext-folio';
+
+    // 视图
+    const homeView = document.getElementById('homeView');
+    const editorView = document.getElementById('editorView');
+    const homeGrid = document.getElementById('homeGrid');
+    const homeSub = document.getElementById('homeSub');
+    const homeNewBtn = document.getElementById('homeNewBtn');
+    const homeBtn = document.getElementById('homeBtn');
+
+    const fileInput = document.getElementById('fileInput');
+    const saveBtn = document.getElementById('saveBtn');
+    const coverBtn = document.getElementById('coverBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const importZipBtn = document.getElementById('importZipBtn');
+    const pdfBtn = document.getElementById('pdfBtn');
+    const previewBtn = document.getElementById('previewBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const jumpInput = document.getElementById('jumpInput');
+    const jumpBtn = document.getElementById('jumpBtn');
+    const exportCfgBtn = document.getElementById('exportCfgBtn');
+    const importCfgBtn = document.getElementById('importCfgBtn');
+    const statusEl = document.getElementById('status');
+    const bookContainer = document.getElementById('book');
+    const pageListEl = document.getElementById('pageList');
+    const bookTabsEl = document.getElementById('bookTabs');
+    const newBookBtn = document.getElementById('newBookBtn');
+    const tocListEl = document.getElementById('tocList');
+    const addTocBtn = document.getElementById('addTocBtn');
+    const lightbox = document.getElementById('lightbox');
+    const lightboxImg = document.getElementById('lightboxImg');
+    const previewPrevBtn = document.getElementById('previewPrevBtn');
+    const previewNextBtn = document.getElementById('previewNextBtn');
+    const previewCloseBtn = document.getElementById('previewCloseBtn');
+    const previewInfo = document.getElementById('previewInfo');
+
+    const gridBtn = document.getElementById('gridBtn');
+    const gridOverlay = document.getElementById('gridOverlay');
+    const gridList = document.getElementById('gridList');
+    const gridCloseBtn = document.getElementById('gridCloseBtn');
+    const gridTitle = document.getElementById('gridTitle');
+    let gridUrls = [];
+
+    const DB_NAME = 'KritaFolioDB';
+    const PAGES_STORE = 'pages';
+    const COVERS_STORE = 'covers';
+    const BOOKS_KEY = 'krita_folio_books';
+    const TOC_KEY = 'krita_folio_toc_v2';
+
+    let db = null, book = null, pages = [], pageUrls = [], sortable = null, tocSortable = null;
+    let bookSortable = null;
+    let books = [];
+    let currentBookId = null;
+    let tocMap = {};
+    let currentCoverBlob = null;
+    let currentCoverUrl = null;
+    let dirty = false;
+    let previewIndex = 0;
+    let previewBlobs = [];
+    let shelfUrls = [];
+
+    function makeId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+    function setDirty(isDirty) { dirty = isDirty; statusEl.classList.toggle('dirty', dirty); }
+
+    function blobToDataUrl(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function dataUrlToBlob(dataUrl) {
+      const [header, base64] = dataUrl.split(',');
+      const mime = header.match(/:(.*?);/)[1];
+      const binary = atob(base64);
+      const len = binary.length;
+      const arr = new Uint8Array(len);
+      for (let i = 0; i < len; i++) arr[i] = binary.charCodeAt(i);
+      return new Blob([arr], { type: mime });
+    }
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 2);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains(PAGES_STORE)) d.createObjectStore(PAGES_STORE, { keyPath: 'id' });
+          if (!d.objectStoreNames.contains(COVERS_STORE)) d.createObjectStore(COVERS_STORE, { keyPath: 'bookId' });
+        };
+        req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function saveAllToDB() {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(PAGES_STORE, 'readwrite');
+        const store = tx.objectStore(PAGES_STORE);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          req.result.forEach(r => { if (r.bookId === currentBookId) store.delete(r.id); });
+          pages.forEach((p, idx) => store.put({ id: p.id, bookId: currentBookId, name: p.name, blob: p.blob, order: idx }));
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function loadAllFromDB(bookId) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(PAGES_STORE, 'readonly');
+        const req = tx.objectStore(PAGES_STORE).getAll();
+        req.onsuccess = () => resolve(req.result.filter(r => r.bookId === bookId));
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function deleteBookFromDB(bookId) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction([PAGES_STORE, COVERS_STORE], 'readwrite');
+        const pagesStore = tx.objectStore(PAGES_STORE);
+        const coversStore = tx.objectStore(COVERS_STORE);
+        const req = pagesStore.getAll();
+        req.onsuccess = () => { req.result.forEach(r => { if (r.bookId === bookId) pagesStore.delete(r.id); }); };
+        coversStore.delete(bookId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function saveCoverToDB(bookId, blob) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(COVERS_STORE, 'readwrite');
+        tx.objectStore(COVERS_STORE).put({ bookId, blob });
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function loadCoverFromDB(bookId) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(COVERS_STORE, 'readonly');
+        const req = tx.objectStore(COVERS_STORE).get(bookId);
+        req.onsuccess = () => resolve(req.result ? req.result.blob : null);
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function loadBooks() {
+      try { const raw = localStorage.getItem(BOOKS_KEY); if (raw) books = JSON.parse(raw); } catch (e) { books = []; }
+      if (books.length === 0) { books = [{ id: makeId(), name: '我的手账 1' }]; saveBooks(); }
+      currentBookId = books[0].id;
+    }
+    function saveBooks() { try { localStorage.setItem(BOOKS_KEY, JSON.stringify(books)); } catch (e) {} }
+    function loadToc() { try { const raw = localStorage.getItem(TOC_KEY); if (raw) tocMap = JSON.parse(raw); } catch (e) { tocMap = {}; } }
+    function saveToc() { try { localStorage.setItem(TOC_KEY, JSON.stringify(tocMap)); } catch (e) {} }
+    function getCurrentToc() { if (!tocMap[currentBookId]) tocMap[currentBookId] = []; return tocMap[currentBookId]; }
+    function hasCover() { return !!currentCoverBlob; }
+
+    function findPageNumberById(pageId) {
+      const idx = pages.findIndex(p => p.id === pageId);
+      return idx === -1 ? null : idx + 1;
+    }
+
+    // ---------- 视图切换 ----------
+    function showHome() {
+      editorView.classList.remove('active');
+      homeView.classList.add('active');
+      renderShelf();
+    }
+    function showEditor() {
+      homeView.classList.remove('active');
+      editorView.classList.add('active');
+    }
+
+    // ---------- 书架（手账选择界面） ----------
+    async function renderShelf() {
+      shelfUrls.forEach(u => URL.revokeObjectURL(u));
+      shelfUrls = [];
+      homeGrid.innerHTML = '';
+      homeSub.textContent = `共 ${books.length} 本`;
+
+      if (books.length === 0) {
+        homeGrid.innerHTML = '<div class="shelf-empty">还没有手账，点右上角「＋ 新建手账」开始吧。</div>';
+        return;
+      }
+
+      // 先占位，再异步补封面/页数
+      const cards = [];
+      for (const b of books) {
+        const card = document.createElement('div');
+        card.className = 'shelf-card';
+        card.dataset.bookId = b.id;
+
+        const coverDiv = document.createElement('div');
+        coverDiv.className = 'shelf-cover';
+        coverDiv.innerHTML = '<span class="shelf-placeholder">📓</span>';
+        const tip = document.createElement('div');
+        tip.className = 'shelf-enter-tip';
+        tip.textContent = '进入手账';
+        coverDiv.appendChild(tip);
+
+        const ops = document.createElement('div');
+        ops.className = 'shelf-ops';
+        const renameBtn = document.createElement('button');
+        renameBtn.textContent = '✎';
+        renameBtn.title = '重命名';
+        renameBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const newName = prompt('修改手账本名称：', b.name);
+          if (newName && newName.trim()) {
+            b.name = newName.trim();
+            saveBooks();
+            renderBookTabs();
+            renderShelf();
+          }
+        });
+        const delBtn = document.createElement('button');
+        delBtn.className = 'shelf-del';
+        delBtn.textContent = '✕';
+        delBtn.title = '删除';
+        delBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (!confirm(`确定删除手账本「${b.name}」及其所有页面、目录和封面？`)) return;
+          await deleteBookFromDB(b.id);
+          books = books.filter(x => x.id !== b.id);
+          delete tocMap[b.id];
+          saveBooks(); saveToc();
+          if (books.length === 0) { books = [{ id: makeId(), name: '我的手账 1' }]; saveBooks(); }
+          if (b.id === currentBookId) {
+            currentBookId = books[0].id;
+            await loadCurrentBook();
+          }
+          renderBookTabs();
+          renderShelf();
+        });
+        ops.appendChild(renameBtn);
+        ops.appendChild(delBtn);
+
+        const info = document.createElement('div');
+        info.className = 'shelf-info';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'shelf-name';
+        nameEl.textContent = b.name;
+        const metaEl = document.createElement('div');
+        metaEl.className = 'shelf-meta';
+        metaEl.textContent = '加载中…';
+        info.appendChild(nameEl);
+        info.appendChild(metaEl);
+
+        card.appendChild(coverDiv);
+        card.appendChild(ops);
+        card.appendChild(info);
+
+        card.addEventListener('click', async () => {
+          currentBookId = b.id;
+          await loadCurrentBook();
+          renderBookTabs();
+          renderToc();
+          showEditor();
+        });
+
+        homeGrid.appendChild(card);
+        cards.push({ b, card, coverDiv, metaEl });
+      }
+
+      // 异步加载每本书的封面与页数
+      for (const { b, coverDiv, metaEl } of cards) {
+        try {
+          const saved = await loadAllFromDB(b.id);
+          metaEl.textContent = `${saved.length} 页`;
+          const coverBlob = await loadCoverFromDB(b.id);
+          if (coverBlob) {
+            const url = URL.createObjectURL(coverBlob);
+            shelfUrls.push(url);
+            const img = document.createElement('img');
+            img.src = url;
+            img.alt = b.name;
+            img.loading = 'lazy';
+            const placeholder = coverDiv.querySelector('.shelf-placeholder');
+            if (placeholder) placeholder.remove();
+            coverDiv.insertBefore(img, coverDiv.firstChild);
+          }
+        } catch (e) {
+          metaEl.textContent = '读取失败';
+        }
+      }
+    }
+
+    homeNewBtn.addEventListener('click', async () => {
+      const name = prompt('给新手账起个名字：', `我的手账 ${books.length + 1}`);
+      if (!name) return;
+      const id = makeId();
+      books.push({ id, name });
+      saveBooks();
+      renderShelf();
+      renderBookTabs();
+    });
+
+    homeBtn.addEventListener('click', async () => {
+      await saveAllToDB();
+      showHome();
+    });
+
+    // ---------- 目录 ----------
+    function renderToc() {
+      tocListEl.innerHTML = '';
+      const toc = getCurrentToc();
+      if (toc.length === 0) {
+        tocListEl.innerHTML = '<span style="font-size:12px;color:#999;">还没有目录条目，点「添加目录条目」创建。</span>';
+        return;
+      }
+      toc.forEach((item, idx) => {
+        const pageNum = item.pageId ? findPageNumberById(item.pageId) : null;
+        const label = pageNum ? `第${pageNum}页` : '页面已删除';
+        const div = document.createElement('div');
+        div.className = 'toc-item';
+        div.innerHTML = `<span class="toc-title" data-idx="${idx}">${item.title}（${label}）</span>
+          <button class="toc-op toc-rename" data-idx="${idx}" title="重命名">✎</button>
+          <button class="toc-op toc-del" data-idx="${idx}" title="删除">✕</button>`;
+        tocListEl.appendChild(div);
+      });
+
+      tocListEl.querySelectorAll('.toc-title').forEach(el => {
+        el.addEventListener('click', () => {
+          const idx = parseInt(el.dataset.idx, 10);
+          const item = getCurrentToc()[idx];
+          const pageNum = item.pageId ? findPageNumberById(item.pageId) : null;
+          if (!pageNum) { statusEl.textContent = '该目录对应的页面已被删除。'; return; }
+          if (book && typeof book.goToPage === 'function') {
+            const offset = hasCover() ? 1 : 0;
+            book.goToPage(pageNum - 1 + offset, { instant: false });
+            statusEl.textContent = `已跳转到「${item.title}」第 ${pageNum} 页。`;
+          }
+        });
+      });
+
+      tocListEl.querySelectorAll('.toc-rename').forEach(el => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parseInt(el.dataset.idx, 10);
+          const toc = getCurrentToc();
+          const newTitle = prompt('修改目录标题：', toc[idx].title);
+          if (newTitle && newTitle.trim()) { toc[idx].title = newTitle.trim(); saveToc(); renderToc(); }
+        });
+      });
+
+      tocListEl.querySelectorAll('.toc-del').forEach(el => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parseInt(el.dataset.idx, 10);
+          getCurrentToc().splice(idx, 1); saveToc(); renderToc();
+        });
+      });
+
+      if (tocSortable) tocSortable.destroy();
+      tocSortable = Sortable.create(tocListEl, {
+        animation: 150, ghostClass: 'sortable-ghost',
+        onEnd: (evt) => {
+          const oldIndex = evt.oldIndex, newIndex = evt.newIndex;
+          if (oldIndex === newIndex) return;
+          const toc = getCurrentToc();
+          const moved = toc.splice(oldIndex, 1)[0];
+          toc.splice(newIndex, 0, moved);
+          saveToc(); renderToc();
+        }
+      });
+    }
+
+    addTocBtn.addEventListener('click', () => {
+      if (pages.length === 0) { statusEl.textContent = '当前本子还没有页面，先导入图片再添加目录。'; return; }
+      const title = prompt('目录标题（比如：封面、第一周）：');
+      if (!title || !title.trim()) return;
+      const pageStr = prompt(`目标页码（1 到 ${pages.length}）：`, '1');
+      const page = parseInt(pageStr, 10);
+      if (isNaN(page) || page < 1 || page > pages.length) { statusEl.textContent = `页码必须在 1 到 ${pages.length} 之间。`; return; }
+      const targetPage = pages[page - 1];
+      getCurrentToc().push({ id: makeId(), title: title.trim(), pageId: targetPage.id });
+      saveToc(); renderToc();
+      statusEl.textContent = `已添加目录条目「${title.trim()}」→ 第 ${page} 页。`;
+    });
+
+    // ---------- 手账本标签 ----------
+    function renderBookTabs() {
+      bookTabsEl.innerHTML = '';
+      books.forEach(b => {
+        const tab = document.createElement('div');
+        tab.className = 'book-tab' + (b.id === currentBookId ? ' active' : '');
+        tab.dataset.bookId = b.id;
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'book-name';
+        nameSpan.textContent = b.name;
+        nameSpan.addEventListener('click', async () => {
+          if (b.id === currentBookId) return;
+          await saveAllToDB();
+          currentBookId = b.id;
+          await loadCurrentBook();
+          renderBookTabs(); renderToc();
+        });
+        const renameBtn = document.createElement('button');
+        renameBtn.className = 'book-op'; renameBtn.textContent = '✎';
+        renameBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const newName = prompt('修改手账本名称：', b.name);
+          if (newName && newName.trim()) { b.name = newName.trim(); saveBooks(); renderBookTabs(); }
+        });
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'book-op'; deleteBtn.textContent = '✕';
+        deleteBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (!confirm(`确定删除手账本「${b.name}」及其所有页面、目录和封面？`)) return;
+          await deleteBookFromDB(b.id);
+          books = books.filter(x => x.id !== b.id);
+          delete tocMap[b.id];
+          saveBooks(); saveToc();
+          if (books.length === 0) { books = [{ id: makeId(), name: '我的手账 1' }]; saveBooks(); }
+          if (b.id === currentBookId) { currentBookId = books[0].id; await loadCurrentBook(); }
+          renderBookTabs(); renderToc();
+        });
+        tab.appendChild(nameSpan); tab.appendChild(renameBtn); tab.appendChild(deleteBtn);
+        bookTabsEl.appendChild(tab);
+      });
+
+      if (bookSortable) bookSortable.destroy();
+      if (typeof Sortable !== 'undefined') {
+        bookSortable = Sortable.create(bookTabsEl, {
+          animation: 150,
+          ghostClass: 'sortable-ghost',
+          filter: '.book-op',
+          preventOnFilter: false,
+          onEnd: (evt) => {
+            const oldIndex = evt.oldIndex, newIndex = evt.newIndex;
+            if (oldIndex === newIndex || oldIndex == null || newIndex == null) return;
+            const moved = books.splice(oldIndex, 1)[0];
+            books.splice(newIndex, 0, moved);
+            saveBooks();
+            renderBookTabs();
+            statusEl.textContent = '已调整手账本顺序并保存。';
+          }
+        });
+      }
+    }
+
+    async function loadCurrentBook() {
+      const saved = await loadAllFromDB(currentBookId);
+      pages = saved.map(item => ({ id: item.id, name: item.name, blob: item.blob, order: item.order ?? 0 }));
+      pages.sort((a, b) => a.order - b.order);
+
+      if (currentCoverUrl) { URL.revokeObjectURL(currentCoverUrl); currentCoverUrl = null; }
+      currentCoverBlob = await loadCoverFromDB(currentBookId);
+      if (currentCoverBlob) currentCoverUrl = URL.createObjectURL(currentCoverBlob);
+
+      renderBook(); renderPageList();
+      const curName = books.find(b => b.id === currentBookId)?.name || '';
+      statusEl.textContent = pages.length > 0 ? `已加载「${curName}」共 ${pages.length} 页。` : `「${curName}」还是空的，请导入图片。`;
+      setDirty(false);
+    }
+
+    function renderPageList() {
+      pageListEl.innerHTML = '';
+      pages.forEach((p, idx) => {
+        const div = document.createElement('div');
+        div.className = 'page-item';
+        div.dataset.id = p.id;
+        div.innerHTML = `<span>${idx + 1}. ${p.name}</span>
+          <button data-action="replace" data-id="${p.id}">替换</button>
+          <button data-action="delete" data-id="${p.id}">删除</button>`;
+        pageListEl.appendChild(div);
+      });
+
+      pageListEl.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const action = btn.dataset.action, id = btn.dataset.id;
+          const idx = pages.findIndex(p => p.id === id);
+          if (idx === -1) return;
+          if (action === 'delete') {
+            pages.splice(idx, 1);
+            await saveAllToDB(); renderBook(); renderPageList(); renderToc();
+            setDirty(false);
+          } else if (action === 'replace') {
+            const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*';
+            input.onchange = async () => {
+              const file = input.files[0]; if (!file) return;
+              pages[idx] = { id: pages[idx].id, name: file.name, blob: file, order: pages[idx].order };
+              await saveAllToDB(); renderBook(); renderPageList();
+              setDirty(false);
+            };
+            input.click();
+          }
+        });
+      });
+
+      if (sortable) sortable.destroy();
+      sortable = Sortable.create(pageListEl, {
+        animation: 150, ghostClass: 'sortable-ghost',
+        onEnd: async (evt) => {
+          const oldIndex = evt.oldIndex, newIndex = evt.newIndex;
+          if (oldIndex === newIndex) return;
+          const moved = pages.splice(oldIndex, 1)[0];
+          pages.splice(newIndex, 0, moved);
+          pages.forEach((p, i) => p.order = i);
+          await saveAllToDB(); renderBook(); renderPageList(); renderToc();
+          setDirty(false);
+        }
+      });
+    }
+
+    function renderBook() {
+      if (book && typeof book.dispose === 'function') book.dispose();
+      pageUrls.forEach(u => URL.revokeObjectURL(u));
+      pageUrls = []; bookContainer.innerHTML = '';
+      if (pages.length === 0 && !hasCover()) { statusEl.textContent = '当前本子还没有页面，请导入图片或设置封面。'; return; }
+
+      const urls = [];
+      if (hasCover() && currentCoverUrl) urls.push(currentCoverUrl);
+      pageUrls = pages.map(p => URL.createObjectURL(p.blob));
+      urls.push(...pageUrls);
+
+      try {
+        book = createFolio(bookContainer, {
+          pages: urls,
+          binding: 'left',
+          firstPageRecto: true,
+          at: 0,
+          mode: 'auto',
+          appearance: {
+            pageWidthMm: 320,
+            covers: { front: true, back: true },
+            folio: { binding: { cover: 'pages' } }
+          }
+        });
+        statusEl.textContent = `共 ${urls.length} 页（${hasCover() ? '含封面' : '无封面'}）。点「预览当前页」看大图。`;
+      } catch (err) {
+        statusEl.textContent = '生成失败：' + err.message;
+        console.error(err);
+      }
+    }
+
+    // ---------- 当前页高清预览 ----------
+    function getCurrentPreviewIndex() {
+      const total = (hasCover() ? 1 : 0) + pages.length;
+      if (total === 0) return 0;
+      let spread = 0;
+      try {
+        if (book && book.state && typeof book.state.spread === 'number') spread = book.state.spread;
+      } catch (err) {}
+      let idx = spread * 2;
+      return Math.max(0, Math.min(idx, total - 1));
+    }
+
+    function openPreviewAt(index) {
+      const blobs = [];
+      if (hasCover() && currentCoverBlob) blobs.push(currentCoverBlob);
+      pages.forEach(p => blobs.push(p.blob));
+      if (blobs.length === 0) { statusEl.textContent = '没有可预览的页面。'; return; }
+      previewBlobs = blobs;
+      previewIndex = Math.max(0, Math.min(index, blobs.length - 1));
+      showPreview();
+      lightbox.classList.add('open');
+    }
+
+    function showPreview() {
+      const blob = previewBlobs[previewIndex];
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      lightboxImg.src = url;
+      lightboxImg.onload = () => setTimeout(() => URL.revokeObjectURL(url), 5000);
+      previewInfo.textContent = `${previewIndex + 1} / ${previewBlobs.length}`;
+    }
+
+    previewBtn.addEventListener('click', () => openPreviewAt(getCurrentPreviewIndex()));
+    previewPrevBtn.addEventListener('click', () => { if (previewIndex > 0) { previewIndex--; showPreview(); } });
+    previewNextBtn.addEventListener('click', () => { if (previewIndex < previewBlobs.length - 1) { previewIndex++; showPreview(); } });
+    previewCloseBtn.addEventListener('click', () => lightbox.classList.remove('open'));
+
+    lightbox.addEventListener('click', (e) => {
+      if (e.target === lightbox) lightbox.classList.remove('open');
+    });
+
+    // ---------- 全部页面网格预览 ----------
+    function getCurrentBookPageIndex() {
+      let spread = 0;
+      try {
+        if (book && book.state && typeof book.state.spread === 'number') spread = book.state.spread;
+      } catch (err) {}
+      return spread * 2;
+    }
+
+    function renderGrid() {
+      gridUrls.forEach(u => URL.revokeObjectURL(u));
+      gridUrls = [];
+      gridList.innerHTML = '';
+
+      const items = [];
+      if (hasCover() && currentCoverBlob) {
+        items.push({ blob: currentCoverBlob, name: '封面', isCover: true });
+      }
+      pages.forEach((p, idx) => {
+        items.push({ blob: p.blob, name: p.name, pageNo: idx + 1, isCover: false });
+      });
+
+      if (items.length === 0) {
+        gridList.innerHTML = '<div class="grid-empty">当前本子还没有页面。</div>';
+        return;
+      }
+
+      const curIdx = getCurrentBookPageIndex();
+      const curName = books.find(b => b.id === currentBookId)?.name || '';
+      gridTitle.textContent = `全部页面 · ${curName}（${items.length} 页）`;
+
+      items.forEach((item, totalIdx) => {
+        const url = URL.createObjectURL(item.blob);
+        gridUrls.push(url);
+
+        const card = document.createElement('div');
+        card.className = 'grid-card' + (totalIdx === curIdx ? ' current' : '');
+        const img = document.createElement('img');
+        img.src = url;
+        img.loading = 'lazy';
+        img.alt = item.name;
+        const meta = document.createElement('div');
+        meta.className = 'grid-meta';
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'grid-name';
+        nameSpan.textContent = item.isCover ? '封面' : `第${item.pageNo}页`;
+        nameSpan.title = item.name;
+        const numSpan = document.createElement('span');
+        numSpan.textContent = `#${totalIdx + 1}`;
+        meta.appendChild(nameSpan);
+        meta.appendChild(numSpan);
+
+        card.appendChild(img);
+        card.appendChild(meta);
+        card.addEventListener('click', () => {
+          closeGrid();
+          if (book && typeof book.goToPage === 'function') {
+            book.goToPage(totalIdx, { instant: false });
+            statusEl.textContent = item.isCover ? '已跳转到封面。' : `已跳转到第 ${item.pageNo} 页。`;
+          } else {
+            statusEl.textContent = '翻页组件未就绪，无法跳转。';
+          }
+        });
+        gridList.appendChild(card);
+      });
+    }
+
+    function openGrid() {
+      renderGrid();
+      gridOverlay.classList.add('open');
+    }
+
+    function closeGrid() {
+      gridOverlay.classList.remove('open');
+      gridUrls.forEach(u => URL.revokeObjectURL(u));
+      gridUrls = [];
+      gridList.innerHTML = '';
+    }
+
+    if (gridBtn) gridBtn.addEventListener('click', openGrid);
+    if (gridCloseBtn) gridCloseBtn.addEventListener('click', closeGrid);
+    if (gridOverlay) gridOverlay.addEventListener('click', (e) => {
+      if (e.target === gridOverlay) closeGrid();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (lightbox.classList.contains('open')) {
+        if (e.key === 'Escape') lightbox.classList.remove('open');
+        else if (e.key === 'ArrowLeft') previewPrevBtn.click();
+        else if (e.key === 'ArrowRight') previewNextBtn.click();
+        return;
+      }
+      if (gridOverlay && gridOverlay.classList.contains('open')) {
+        if (e.key === 'Escape') closeGrid();
+        return;
+      }
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (book && typeof book.next === 'function') book.next({ instant: false });
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (book && typeof book.prev === 'function') book.prev({ instant: false });
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        if (book && typeof book.goToPage === 'function') book.goToPage(0, { instant: false });
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        const last = (hasCover() ? 1 : 0) + pages.length - 1;
+        if (book && typeof book.goToPage === 'function') book.goToPage(Math.max(last, 0), { instant: false });
+      }
+    });
+
+    coverBtn.addEventListener('click', () => {
+      const input = document.createElement('input');
+      input.type = 'file'; input.accept = 'image/*';
+      input.onchange = async () => {
+        const file = input.files[0]; if (!file) return;
+        try {
+          await saveCoverToDB(currentBookId, file);
+          if (currentCoverUrl) URL.revokeObjectURL(currentCoverUrl);
+          currentCoverBlob = file;
+          currentCoverUrl = URL.createObjectURL(file);
+          renderBook();
+          statusEl.textContent = `✅ 已为「${books.find(b => b.id === currentBookId)?.name}」更换并保存封面。`;
+          setDirty(false);
+        } catch (e) {
+          statusEl.textContent = '封面保存失败：' + e.message;
+        }
+      };
+      input.click();
+    });
+
+    pdfBtn.addEventListener('click', async () => {
+      if (pages.length === 0 && !hasCover()) { statusEl.textContent = '当前本子没有内容可导出。'; return; }
+      statusEl.textContent = '正在生成 PDF…';
+      try {
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+
+        const blobs = [];
+        if (currentCoverBlob) blobs.push(currentCoverBlob);
+        pages.forEach(p => blobs.push(p.blob));
+
+        for (let i = 0; i < blobs.length; i++) {
+          if (i > 0) pdf.addPage();
+          const blob = blobs[i];
+          const dataUrl = await blobToDataUrl(blob);
+          const img = await new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = reject;
+            image.src = dataUrl;
+          });
+          const imgRatio = img.width / img.height;
+          const pageRatio = pageW / pageH;
+          let renderW, renderH;
+          if (imgRatio > pageRatio) { renderW = pageW; renderH = pageW / imgRatio; }
+          else { renderH = pageH; renderW = pageH * imgRatio; }
+          const x = (pageW - renderW) / 2;
+          const y = (pageH - renderH) / 2;
+          pdf.addImage(dataUrl, 'JPEG', x, y, renderW, renderH);
+        }
+
+        const bookName = books.find(b => b.id === currentBookId)?.name || '手账';
+        pdf.save(`${bookName}.pdf`);
+        statusEl.textContent = `✅ 已导出「${bookName}.pdf」，共 ${blobs.length} 页。`;
+      } catch (e) {
+        statusEl.textContent = 'PDF 导出失败：' + e.message;
+        console.error(e);
+      }
+    });
+
+    exportBtn.addEventListener('click', async () => {
+      if (pages.length === 0 && !hasCover()) { statusEl.textContent = '当前本子没有内容可导出。'; return; }
+      statusEl.textContent = '正在打包 ZIP…';
+      try {
+        const zip = new JSZip();
+        const bookName = books.find(b => b.id === currentBookId)?.name || '手账';
+        const folder = zip.folder(bookName);
+
+        if (currentCoverBlob) {
+          const ext = currentCoverBlob.type === 'image/png' ? 'png' : 'jpg';
+          folder.file(`00_封面.${ext}`, currentCoverBlob);
+        }
+        pages.forEach((p, idx) => {
+          const ext = p.blob.type === 'image/png' ? 'png' : 'jpg';
+          const num = String(idx + 1).padStart(2, '0');
+          folder.file(`${num}_${p.name || 'page.' + ext}`, p.blob);
+        });
+        try {
+          const resp = await fetch(location.href);
+          const htmlText = await resp.text();
+          folder.file('手账3D.html', htmlText);
+        } catch (e) { console.warn('跳过 HTML', e); }
+
+        const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+        const url = URL.createObjectURL(zipBlob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `${bookName}.zip`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        statusEl.textContent = `✅ 已导出「${bookName}.zip」。`;
+      } catch (e) {
+        statusEl.textContent = 'ZIP 导出失败：' + e.message;
+      }
+    });
+
+    importZipBtn.addEventListener('click', () => {
+      const input = document.createElement('input');
+      input.type = 'file'; input.accept = '.zip,application/zip';
+      input.onchange = async () => {
+        const file = input.files[0]; if (!file) return;
+        statusEl.textContent = '正在读取 ZIP…';
+        try {
+          const zip = await JSZip.loadAsync(file);
+          const imageEntries = [];
+          zip.forEach((relativePath, entry) => {
+            if (entry.dir) return;
+            if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(relativePath)) return;
+            imageEntries.push({ path: relativePath, entry });
+          });
+          imageEntries.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+          if (imageEntries.length === 0) { statusEl.textContent = 'ZIP 里没有找到图片文件。'; return; }
+
+          let addedPages = 0, coverSet = false;
+          for (const item of imageEntries) {
+            const baseName = item.path.split('/').pop();
+            const blob = await item.entry.async('blob');
+            const isCoverFile = /^00[_-]?封面/i.test(baseName) || /^00[_-]?cover/i.test(baseName);
+            if (isCoverFile && !coverSet) {
+              await saveCoverToDB(currentBookId, blob);
+              if (currentCoverUrl) URL.revokeObjectURL(currentCoverUrl);
+              currentCoverBlob = blob;
+              currentCoverUrl = URL.createObjectURL(blob);
+              coverSet = true;
+            } else {
+              pages.push({ id: makeId(), name: baseName, blob, order: pages.length });
+              addedPages++;
+            }
+          }
+
+          await saveAllToDB();
+          renderBook(); renderPageList(); renderToc();
+          statusEl.textContent = `✅ 已从 ZIP 恢复 ${addedPages} 页${coverSet ? '和封面' : ''}。`;
+          setDirty(false);
+        } catch (e) {
+          statusEl.textContent = '导入 ZIP 失败：' + e.message;
+          console.error(e);
+        }
+      };
+      input.click();
+    });
+
+    exportCfgBtn.addEventListener('click', async () => {
+      if (books.length === 0) { statusEl.textContent = '没有手账本可导出。'; return; }
+
+      const hint = books.map((b, i) => `${i + 1}. ${b.name}`).join('\n');
+      const choice = prompt(`选择要导出的手账本：\n输入 all 导出全部\n输入序号（如 1）只导出那一本\n\n${hint}`, 'all');
+      if (!choice) return;
+
+      let targetBooks = [];
+      const trimmed = choice.trim().toLowerCase();
+      if (trimmed === 'all') {
+        targetBooks = [...books];
+      } else {
+        const idx = parseInt(choice, 10) - 1;
+        if (isNaN(idx) || idx < 0 || idx >= books.length) {
+          const matched = books.find(b => b.name.toLowerCase() === trimmed);
+          if (matched) targetBooks = [matched];
+          else { statusEl.textContent = '无效的选择。'; return; }
+        } else {
+          targetBooks = [books[idx]];
+        }
+      }
+
+      statusEl.textContent = `正在打包 ${targetBooks.length} 本手账的完整备份…`;
+
+      try {
+        const pagesByBook = {};
+        const coverByBook = {};
+
+        for (const tb of targetBooks) {
+          const saved = await loadAllFromDB(tb.id);
+          const sorted = saved.map(item => ({ id: item.id, name: item.name, blob: item.blob, order: item.order ?? 0 }))
+            .sort((a, b) => a.order - b.order);
+          const pageData = [];
+          for (const p of sorted) {
+            const dataUrl = await blobToDataUrl(p.blob);
+            pageData.push({ id: p.id, name: p.name, order: p.order, dataUrl });
+          }
+          pagesByBook[tb.id] = pageData;
+
+          const coverBlob = await loadCoverFromDB(tb.id);
+          if (coverBlob) coverByBook[tb.id] = await blobToDataUrl(coverBlob);
+        }
+
+        const cfg = {
+          version: 3,
+          exportedAt: new Date().toISOString(),
+          scope: trimmed === 'all' ? 'all' : 'single',
+          books: targetBooks,
+          tocMap,
+          currentBookId,
+          pagesByBook,
+          coverByBook
+        };
+
+        const blob = new Blob([JSON.stringify(cfg)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const fileName = trimmed === 'all'
+          ? '手账完整备份_全部.json'
+          : `手账完整备份_${targetBooks[0].name}.json`;
+        a.href = url; a.download = fileName;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        statusEl.textContent = `✅ 已导出 ${targetBooks.length} 本手账的完整备份（含图片与封面）。`;
+      } catch (e) {
+        statusEl.textContent = '导出备份失败：' + e.message;
+        console.error(e);
+      }
+    });
+
+    importCfgBtn.addEventListener('click', () => {
+      const input = document.createElement('input');
+      input.type = 'file'; input.accept = '.json,application/json';
+      input.onchange = async () => {
+        const file = input.files[0]; if (!file) return;
+        try {
+          statusEl.textContent = '正在导入完整备份…';
+          const text = await file.text();
+          const cfg = JSON.parse(text);
+          if (!cfg || !Array.isArray(cfg.books)) throw new Error('配置文件格式不正确');
+
+          const isAll = cfg.scope === 'all' || !cfg.scope;
+          if (isAll) {
+            books = cfg.books;
+          } else {
+            for (const b of cfg.books) {
+              const existing = books.find(x => x.id === b.id);
+              if (existing) existing.name = b.name;
+              else books.push(b);
+            }
+          }
+
+          if (cfg.tocMap) {
+            for (const [bookId, list] of Object.entries(cfg.tocMap)) {
+              tocMap[bookId] = list;
+            }
+          }
+
+          currentBookId = cfg.currentBookId && books.some(b => b.id === cfg.currentBookId)
+            ? cfg.currentBookId
+            : books[0].id;
+          saveBooks(); saveToc();
+
+          if (cfg.pagesByBook) {
+            for (const [bookId, pageList] of Object.entries(cfg.pagesByBook)) {
+              if (!Array.isArray(pageList)) continue;
+              await new Promise((resolve, reject) => {
+                const tx = db.transaction(PAGES_STORE, 'readwrite');
+                const store = tx.objectStore(PAGES_STORE);
+                const req = store.getAll();
+                req.onsuccess = () => {
+                  req.result.forEach(r => { if (r.bookId === bookId) store.delete(r.id); });
+                  pageList.forEach((p, idx) => {
+                    store.put({
+                      id: p.id || makeId(),
+                      bookId,
+                      name: p.name || `page-${idx + 1}`,
+                      blob: dataUrlToBlob(p.dataUrl),
+                      order: p.order ?? idx
+                    });
+                  });
+                };
+                tx.oncomplete = () => resolve();
+                tx.onerror = (e) => reject(e.target.error);
+              });
+            }
+          }
+
+          if (cfg.coverByBook) {
+            for (const [bookId, dataUrl] of Object.entries(cfg.coverByBook)) {
+              if (!dataUrl) continue;
+              const blob = dataUrlToBlob(dataUrl);
+              await saveCoverToDB(bookId, blob);
+            }
+          }
+
+          renderBookTabs();
+          await loadCurrentBook();
+          renderToc();
+          statusEl.textContent = `✅ 已导入完整备份，共 ${books.length} 本手账。`;
+          setDirty(false);
+        } catch (e) {
+          statusEl.textContent = '导入备份失败：' + e.message;
+          console.error(e);
+        }
+      };
+      input.click();
+    });
+
+    newBookBtn.addEventListener('click', async () => {
+      const name = prompt('给新手账起个名字：', `我的手账 ${books.length + 1}`);
+      if (!name) return;
+      await saveAllToDB();
+      const id = makeId();
+      books.push({ id, name }); saveBooks();
+      currentBookId = id;
+      await loadCurrentBook(); renderBookTabs(); renderToc();
+      statusEl.textContent = `已创建「${name}」，请导入图片或设置封面。`;
+    });
+
+    fileInput.addEventListener('change', async (event) => {
+      const files = Array.from(event.target.files);
+      if (files.length === 0) return;
+      files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      statusEl.textContent = '正在读取图片…';
+      for (const file of files) pages.push({ id: makeId(), name: file.name, blob: file, order: pages.length });
+      fileInput.value = '';
+      await saveAllToDB(); renderBook(); renderPageList(); renderToc();
+      const curName = books.find(b => b.id === currentBookId)?.name || '';
+      statusEl.textContent = `已追加 ${files.length} 页并保存到「${curName}」。`;
+      setDirty(false);
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      if (pages.length === 0 && !hasCover()) { statusEl.textContent = '没有内容可保存。'; return; }
+      try {
+        await saveAllToDB();
+        if (currentCoverBlob) await saveCoverToDB(currentBookId, currentCoverBlob);
+        saveBooks(); saveToc();
+        statusEl.textContent = `✅ 已保存 ${pages.length} 页和封面到本地。下次打开会自动恢复。`;
+        setDirty(false);
+      } catch (e) { statusEl.textContent = '保存失败：' + e.message; }
+    });
+
+    clearBtn.addEventListener('click', async () => {
+      const curName = books.find(b => b.id === currentBookId)?.name || '';
+      if (!confirm(`确定清空「${curName}」的所有页面？（封面不受影响）`)) return;
+      pages = []; await saveAllToDB(); renderBook(); renderPageList(); renderToc();
+      statusEl.textContent = '已清空当前手账页面。';
+      setDirty(false);
+    });
+
+    jumpBtn.addEventListener('click', () => {
+      const num = parseInt(jumpInput.value, 10);
+      if (isNaN(num) || num < 1 || num > pages.length) { statusEl.textContent = `请输入 1 到 ${pages.length} 之间的页码。`; return; }
+      if (book && typeof book.goToPage === 'function') {
+        const offset = hasCover() ? 1 : 0;
+        book.goToPage(num - 1 + offset, { instant: false });
+        statusEl.textContent = `已跳转到第 ${num} 页。`;
+      }
+    });
+
+    (async () => {
+      await openDB();
+      loadBooks(); loadToc();
+      renderBookTabs();
+      await loadCurrentBook();
+      renderToc();
+      // 默认显示书架（手账选择界面）
+      showHome();
+    })();
+  </script>
+</body>
+</html>
