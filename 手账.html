@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>我的多本 3D 手账（顺序持久化）</title>
+  <style>
+    body { margin: 0; padding: 10px; font-family: system-ui, sans-serif; background: #f5f2eb; }
+    #bookBar { max-width: 1700px; margin: 0 auto 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .book-tab { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border: 1px solid #ccc; border-radius: 6px; background: #fff; font-size: 13px; }
+    .book-tab.active { background: #d4e8d4; border-color: #8ab88a; font-weight: 600; }
+    .book-tab .book-name { cursor: pointer; }
+    .book-tab .book-op { padding: 0 4px; border: none; background: transparent; cursor: pointer; font-size: 12px; color: #666; }
+    .book-tab .book-op:hover { color: #c00; }
+    #newBookBtn { padding: 6px 12px; border: 1px dashed #aaa; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+    #toolbar { max-width: 1700px; margin: 0 auto 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    #toolbar input, #toolbar button { padding: 6px 12px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+    #saveBtn { background: #d4e8d4; font-weight: 600; }
+    #coverBtn { background: #e8d4d4; }
+    #exportBtn { background: #d4d4e8; font-weight: 600; }
+    #pdfBtn { background: #e8e0d4; font-weight: 600; }
+    #status { color: #666; font-size: 13px; }
+    #tocArea { max-width: 1700px; margin: 0 auto 8px; padding: 8px 10px; background: #fff; border: 1px solid #ddd; border-radius: 8px; }
+    #tocHeader { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+    #tocHeader span { font-size: 13px; font-weight: 600; color: #444; }
+    #tocHeader button { padding: 3px 10px; border: 1px solid #ccc; border-radius: 4px; background: #f5f2eb; cursor: pointer; font-size: 12px; }
+    #tocList { display: flex; flex-wrap: wrap; gap: 6px; }
+    .toc-item { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; background: #f5f2eb; border: 1px solid #ddd; border-radius: 5px; font-size: 12px; cursor: grab; user-select: none; }
+    .toc-item:active { cursor: grabbing; }
+    .toc-item .toc-title { cursor: pointer; color: #2a5a2a; text-decoration: underline; }
+    .toc-item .toc-op { border: none; background: transparent; cursor: pointer; color: #666; font-size: 11px; padding: 0 2px; }
+    .toc-item .toc-op:hover { color: #c00; }
+    .sortable-ghost { opacity: 0.4; background: #e8e0d5; }
+    #pageList { max-width: 1700px; margin: 0 auto 8px; display: flex; flex-wrap: wrap; gap: 5px; }
+    .page-item { display: flex; align-items: center; gap: 3px; padding: 3px 6px; background: #fff; border: 1px solid #ddd; border-radius: 5px; font-size: 11px; cursor: grab; user-select: none; }
+    .page-item button { padding: 1px 5px; border: 1px solid #ccc; border-radius: 3px; background: #f5f2eb; cursor: pointer; font-size: 10px; }
+    #book { max-width: 1700px; margin: 0 auto; height: 88vh; min-height: 750px; background: #e8e0d5; border-radius: 12px; overflow: hidden; }
+  </style>
+</head>
+<body>
+
+  <div id="bookBar">
+    <span style="font-size:13px;color:#666;">我的手账本：</span>
+    <div id="bookTabs" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+    <button id="newBookBtn">＋ 新建手账</button>
+  </div>
+
+  <div id="toolbar">
+    <input type="file" id="fileInput" accept="image/*" multiple>
+    <button id="saveBtn">💾 保存手账</button>
+    <button id="coverBtn">更换封面</button>
+    <button id="exportBtn">📦 导出 ZIP</button>
+    <button id="pdfBtn">📄 导出 PDF</button>
+    <button id="zoomInBtn">放大</button>
+    <button id="zoomOutBtn">缩小</button>
+    <button id="clearBtn">清空当前本</button>
+    <input type="number" id="jumpInput" placeholder="页码" min="1" style="width:70px;">
+    <button id="jumpBtn">跳转</button>
+    <span id="status">选择图片后追加，拖拽标签排序</span>
+  </div>
+
+  <div id="tocArea">
+    <div id="tocHeader">
+      <span>📑 目录</span>
+      <button id="addTocBtn">＋ 添加目录条目</button>
+    </div>
+    <div id="tocList"></div>
+  </div>
+
+  <div id="pageList"></div>
+  <div id="book"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <script type="module">
+    import { createFolio } from 'https://esm.sh/postext-folio';
+
+    const fileInput = document.getElementById('fileInput');
+    const saveBtn = document.getElementById('saveBtn');
+    const coverBtn = document.getElementById('coverBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const pdfBtn = document.getElementById('pdfBtn');
+    const zoomInBtn = document.getElementById('zoomInBtn');
+    const zoomOutBtn = document.getElementById('zoomOutBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const jumpInput = document.getElementById('jumpInput');
+    const jumpBtn = document.getElementById('jumpBtn');
+    const statusEl = document.getElementById('status');
+    const bookContainer = document.getElementById('book');
+    const pageListEl = document.getElementById('pageList');
+    const bookTabsEl = document.getElementById('bookTabs');
+    const newBookBtn = document.getElementById('newBookBtn');
+    const tocListEl = document.getElementById('tocList');
+    const addTocBtn = document.getElementById('addTocBtn');
+
+    const DB_NAME = 'KritaFolioDB';
+    const PAGES_STORE = 'pages';
+    const COVERS_STORE = 'covers';
+    const BOOKS_KEY = 'krita_folio_books';
+    const TOC_KEY = 'krita_folio_toc';
+
+    let db = null, book = null, pages = [], pageUrls = [], sortable = null, tocSortable = null;
+    let pageWidthMm = 320;
+    let books = [];
+    let currentBookId = null;
+    let tocMap = {};
+    let currentCoverBlob = null;
+    let currentCoverUrl = null;
+
+    function makeId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 2);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains(PAGES_STORE)) d.createObjectStore(PAGES_STORE, { keyPath: 'id' });
+          if (!d.objectStoreNames.contains(COVERS_STORE)) d.createObjectStore(COVERS_STORE, { keyPath: 'bookId' });
+        };
+        req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    // 保存时带上 order
+    function saveAllToDB() {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(PAGES_STORE, 'readwrite');
+        const store = tx.objectStore(PAGES_STORE);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          req.result.forEach(r => { if (r.bookId === currentBookId) store.delete(r.id); });
+          pages.forEach((p, idx) => store.put({ id: p.id, bookId: currentBookId, name: p.name, blob: p.blob, order: idx }));
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function loadAllFromDB(bookId) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(PAGES_STORE, 'readonly');
+        const req = tx.objectStore(PAGES_STORE).getAll();
+        req.onsuccess = () => resolve(req.result.filter(r => r.bookId === bookId));
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function deleteBookFromDB(bookId) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction([PAGES_STORE, COVERS_STORE], 'readwrite');
+        const pagesStore = tx.objectStore(PAGES_STORE);
+        const coversStore = tx.objectStore(COVERS_STORE);
+        const req = pagesStore.getAll();
+        req.onsuccess = () => { req.result.forEach(r => { if (r.bookId === bookId) pagesStore.delete(r.id); }); };
+        coversStore.delete(bookId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function saveCoverToDB(bookId, blob) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(COVERS_STORE, 'readwrite');
+        tx.objectStore(COVERS_STORE).put({ bookId, blob });
+        tx.oncomplete = () => resolve();
+        tx.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function loadCoverFromDB(bookId) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(COVERS_STORE, 'readonly');
+        const req = tx.objectStore(COVERS_STORE).get(bookId);
+        req.onsuccess = () => resolve(req.result ? req.result.blob : null);
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    function loadBooks() {
+      try { const raw = localStorage.getItem(BOOKS_KEY); if (raw) books = JSON.parse(raw); } catch (e) { books = []; }
+      if (books.length === 0) { books = [{ id: makeId(), name: '我的手账 1' }]; saveBooks(); }
+      currentBookId = books[0].id;
+    }
+    function saveBooks() { try { localStorage.setItem(BOOKS_KEY, JSON.stringify(books)); } catch (e) {} }
+
+    function loadToc() { try { const raw = localStorage.getItem(TOC_KEY); if (raw) tocMap = JSON.parse(raw); } catch (e) { tocMap = {}; } }
+    function saveToc() { try { localStorage.setItem(TOC_KEY, JSON.stringify(tocMap)); } catch (e) {} }
+    function getCurrentToc() { if (!tocMap[currentBookId]) tocMap[currentBookId] = []; return tocMap[currentBookId]; }
+
+    function hasCover() { return !!currentCoverBlob; }
+
+    function renderToc() {
+      tocListEl.innerHTML = '';
+      const toc = getCurrentToc();
+      if (toc.length === 0) {
+        tocListEl.innerHTML = '<span style="font-size:12px;color:#999;">还没有目录条目，点「添加目录条目」创建。</span>';
+        return;
+      }
+      toc.forEach((item, idx) => {
+        const div = document.createElement('div');
+        div.className = 'toc-item';
+        div.innerHTML = `<span class="toc-title" data-idx="${idx}">${item.title}（第${item.page}页）</span>
+          <button class="toc-op toc-rename" data-idx="${idx}" title="重命名">✎</button>
+          <button class="toc-op toc-del" data-idx="${idx}" title="删除">✕</button>`;
+        tocListEl.appendChild(div);
+      });
+
+      tocListEl.querySelectorAll('.toc-title').forEach(el => {
+        el.addEventListener('click', () => {
+          const idx = parseInt(el.dataset.idx, 10);
+          const item = getCurrentToc()[idx];
+          if (book && typeof book.goToPage === 'function') {
+            const offset = hasCover() ? 1 : 0;
+            book.goToPage(item.page - 1 + offset, { instant: false });
+            statusEl.textContent = `已跳转到「${item.title}」第 ${item.page} 页。`;
+          }
+        });
+      });
+
+      tocListEl.querySelectorAll('.toc-rename').forEach(el => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parseInt(el.dataset.idx, 10);
+          const toc = getCurrentToc();
+          const newTitle = prompt('修改目录标题：', toc[idx].title);
+          if (newTitle && newTitle.trim()) { toc[idx].title = newTitle.trim(); saveToc(); renderToc(); }
+        });
+      });
+
+      tocListEl.querySelectorAll('.toc-del').forEach(el => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parseInt(el.dataset.idx, 10);
+          getCurrentToc().splice(idx, 1); saveToc(); renderToc();
+        });
+      });
+
+      if (tocSortable) tocSortable.destroy();
+      tocSortable = Sortable.create(tocListEl, {
+        animation: 150, ghostClass: 'sortable-ghost',
+        onEnd: (evt) => {
+          const oldIndex = evt.oldIndex, newIndex = evt.newIndex;
+          if (oldIndex === newIndex) return;
+          const toc = getCurrentToc();
+          const moved = toc.splice(oldIndex, 1)[0];
+          toc.splice(newIndex, 0, moved);
+          saveToc(); renderToc();
+        }
+      });
+    }
+
+    addTocBtn.addEventListener('click', () => {
+      if (pages.length === 0) { statusEl.textContent = '当前本子还没有页面，先导入图片再添加目录。'; return; }
+      const title = prompt('目录标题（比如：封面、第一周）：');
+      if (!title || !title.trim()) return;
+      const pageStr = prompt(`目标页码（1 到 ${pages.length}）：`, '1');
+      const page = parseInt(pageStr, 10);
+      if (isNaN(page) || page < 1 || page > pages.length) { statusEl.textContent = `页码必须在 1 到 ${pages.length} 之间。`; return; }
+      getCurrentToc().push({ title: title.trim(), page });
+      saveToc(); renderToc();
+      statusEl.textContent = `已添加目录条目「${title.trim()}」→ 第 ${page} 页。`;
+    });
+
+    function renderBookTabs() {
+      bookTabsEl.innerHTML = '';
+      books.forEach(b => {
+        const tab = document.createElement('div');
+        tab.className = 'book-tab' + (b.id === currentBookId ? ' active' : '');
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'book-name';
+        nameSpan.textContent = b.name;
+        nameSpan.addEventListener('click', async () => {
+          if (b.id === currentBookId) return;
+          await saveAllToDB();
+          currentBookId = b.id;
+          await loadCurrentBook();
+          renderBookTabs(); renderToc();
+        });
+        const renameBtn = document.createElement('button');
+        renameBtn.className = 'book-op'; renameBtn.textContent = '✎';
+        renameBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const newName = prompt('修改手账本名称：', b.name);
+          if (newName && newName.trim()) { b.name = newName.trim(); saveBooks(); renderBookTabs(); }
+        });
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'book-op'; deleteBtn.textContent = '✕';
+        deleteBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (!confirm(`确定删除手账本「${b.name}」及其所有页面、目录和封面？`)) return;
+          await deleteBookFromDB(b.id);
+          books = books.filter(x => x.id !== b.id);
+          delete tocMap[b.id];
+          saveBooks(); saveToc();
+          if (books.length === 0) { books = [{ id: makeId(), name: '我的手账 1' }]; saveBooks(); }
+          if (b.id === currentBookId) { currentBookId = books[0].id; await loadCurrentBook(); }
+          renderBookTabs(); renderToc();
+        });
+        tab.appendChild(nameSpan); tab.appendChild(renameBtn); tab.appendChild(deleteBtn);
+        bookTabsEl.appendChild(tab);
+      });
+    }
+
+    async function loadCurrentBook() {
+      const saved = await loadAllFromDB(currentBookId);
+      pages = saved.map(item => ({ id: item.id, name: item.name, blob: item.blob, order: item.order ?? 0 }));
+      // 按保存的 order 排序，而不是按文件名
+      pages.sort((a, b) => a.order - b.order);
+
+      if (currentCoverUrl) { URL.revokeObjectURL(currentCoverUrl); currentCoverUrl = null; }
+      currentCoverBlob = await loadCoverFromDB(currentBookId);
+      if (currentCoverBlob) currentCoverUrl = URL.createObjectURL(currentCoverBlob);
+
+      renderBook(); renderPageList();
+      const curName = books.find(b => b.id === currentBookId)?.name || '';
+      statusEl.textContent = pages.length > 0 ? `已加载「${curName}」共 ${pages.length} 页。` : `「${curName}」还是空的，请导入图片。`;
+    }
+
+    function renderPageList() {
+      pageListEl.innerHTML = '';
+      pages.forEach((p, idx) => {
+        const div = document.createElement('div');
+        div.className = 'page-item';
+        div.dataset.id = p.id;
+        div.innerHTML = `<span>${idx + 1}. ${p.name}</span>
+          <button data-action="replace" data-id="${p.id}">替换</button>
+          <button data-action="delete" data-id="${p.id}">删除</button>`;
+        pageListEl.appendChild(div);
+      });
+
+      pageListEl.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const action = btn.dataset.action, id = btn.dataset.id;
+          const idx = pages.findIndex(p => p.id === id);
+          if (idx === -1) return;
+          if (action === 'delete') { pages.splice(idx, 1); await saveAllToDB(); renderBook(); renderPageList(); }
+          else if (action === 'replace') {
+            const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*';
+            input.onchange = async () => {
+              const file = input.files[0]; if (!file) return;
+              pages[idx] = { id: pages[idx].id, name: file.name, blob: file, order: pages[idx].order };
+              await saveAllToDB(); renderBook(); renderPageList();
+            };
+            input.click();
+          }
+        });
+      });
+
+      if (sortable) sortable.destroy();
+      sortable = Sortable.create(pageListEl, {
+        animation: 150, ghostClass: 'sortable-ghost',
+        onEnd: async (evt) => {
+          const oldIndex = evt.oldIndex, newIndex = evt.newIndex;
+          if (oldIndex === newIndex) return;
+          const moved = pages.splice(oldIndex, 1)[0];
+          pages.splice(newIndex, 0, moved);
+          // 重新分配 order，再保存
+          pages.forEach((p, i) => p.order = i);
+          await saveAllToDB(); renderBook(); renderPageList();
+        }
+      });
+    }
+
+    function renderBook() {
+      if (book && typeof book.dispose === 'function') book.dispose();
+      pageUrls.forEach(u => URL.revokeObjectURL(u));
+      pageUrls = []; bookContainer.innerHTML = '';
+      if (pages.length === 0 && !hasCover()) { statusEl.textContent = '当前本子还没有页面，请导入图片或设置封面。'; return; }
+
+      const urls = [];
+      if (hasCover() && currentCoverUrl) urls.push(currentCoverUrl);
+      pageUrls = pages.map(p => URL.createObjectURL(p.blob));
+      urls.push(...pageUrls);
+
+      try {
+        book = createFolio(bookContainer, {
+          pages: urls,
+          binding: 'left',
+          firstPageRecto: true,
+          at: 0,
+          mode: 'auto',
+          appearance: {
+            pageWidthMm: pageWidthMm,
+            covers: { front: true, back: true },
+            folio: { binding: { cover: 'pages' } }
+          }
+        });
+        statusEl.textContent = `共 ${urls.length} 页（${hasCover() ? '含封面' : '无封面'}）。用「放大/缩小」调整大小，拖拽书页翻页。`;
+      } catch (err) {
+        statusEl.textContent = '生成失败：' + err.message;
+        console.error(err);
+      }
+    }
+
+    coverBtn.addEventListener('click', () => {
+      const input = document.createElement('input');
+      input.type = 'file'; input.accept = 'image/*';
+      input.onchange = async () => {
+        const file = input.files[0]; if (!file) return;
+        try {
+          await saveCoverToDB(currentBookId, file);
+          if (currentCoverUrl) URL.revokeObjectURL(currentCoverUrl);
+          currentCoverBlob = file;
+          currentCoverUrl = URL.createObjectURL(file);
+          renderBook();
+          statusEl.textContent = `✅ 已为「${books.find(b => b.id === currentBookId)?.name}」更换并保存封面。`;
+        } catch (e) {
+          statusEl.textContent = '封面保存失败：' + e.message;
+        }
+      };
+      input.click();
+    });
+
+    pdfBtn.addEventListener('click', async () => {
+      if (pages.length === 0 && !hasCover()) { statusEl.textContent = '当前本子没有内容可导出。'; return; }
+      statusEl.textContent = '正在生成 PDF…';
+      try {
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+
+        const blobs = [];
+        if (currentCoverBlob) blobs.push(currentCoverBlob);
+        pages.forEach(p => blobs.push(p.blob));
+
+        for (let i = 0; i < blobs.length; i++) {
+          if (i > 0) pdf.addPage();
+          const blob = blobs[i];
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+          const img = await new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = reject;
+            image.src = dataUrl;
+          });
+          const imgRatio = img.width / img.height;
+          const pageRatio = pageW / pageH;
+          let renderW, renderH;
+          if (imgRatio > pageRatio) { renderW = pageW; renderH = pageW / imgRatio; }
+          else { renderH = pageH; renderW = pageH * imgRatio; }
+          const x = (pageW - renderW) / 2;
+          const y = (pageH - renderH) / 2;
+          pdf.addImage(dataUrl, 'JPEG', x, y, renderW, renderH);
+        }
+
+        const bookName = books.find(b => b.id === currentBookId)?.name || '手账';
+        pdf.save(`${bookName}.pdf`);
+        statusEl.textContent = `✅ 已导出「${bookName}.pdf」，共 ${blobs.length} 页。`;
+      } catch (e) {
+        statusEl.textContent = 'PDF 导出失败：' + e.message;
+        console.error(e);
+      }
+    });
+
+    exportBtn.addEventListener('click', async () => {
+      if (pages.length === 0 && !hasCover()) { statusEl.textContent = '当前本子没有内容可导出。'; return; }
+      statusEl.textContent = '正在打包 ZIP…';
+      try {
+        const zip = new JSZip();
+        const bookName = books.find(b => b.id === currentBookId)?.name || '手账';
+        const folder = zip.folder(bookName);
+
+        if (currentCoverBlob) {
+          const ext = currentCoverBlob.type === 'image/png' ? 'png' : 'jpg';
+          folder.file(`00_封面.${ext}`, currentCoverBlob);
+        }
+        pages.forEach((p, idx) => {
+          const ext = p.blob.type === 'image/png' ? 'png' : 'jpg';
+          const num = String(idx + 1).padStart(2, '0');
+          folder.file(`${num}_${p.name || 'page.' + ext}`, p.blob);
+        });
+        try {
+          const resp = await fetch(location.href);
+          const htmlText = await resp.text();
+          folder.file('手账3D.html', htmlText);
+        } catch (e) { console.warn('跳过 HTML', e); }
+
+        const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+        const url = URL.createObjectURL(zipBlob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `${bookName}.zip`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        statusEl.textContent = `✅ 已导出「${bookName}.zip」。`;
+      } catch (e) {
+        statusEl.textContent = 'ZIP 导出失败：' + e.message;
+      }
+    });
+
+    newBookBtn.addEventListener('click', async () => {
+      const name = prompt('给新手账起个名字：', `我的手账 ${books.length + 1}`);
+      if (!name) return;
+      await saveAllToDB();
+      const id = makeId();
+      books.push({ id, name }); saveBooks();
+      currentBookId = id;
+      await loadCurrentBook(); renderBookTabs(); renderToc();
+      statusEl.textContent = `已创建「${name}」，请导入图片或设置封面。`;
+    });
+
+    fileInput.addEventListener('change', async (event) => {
+      const files = Array.from(event.target.files);
+      if (files.length === 0) return;
+      files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      statusEl.textContent = '正在读取图片…';
+      for (const file of files) pages.push({ id: makeId(), name: file.name, blob: file, order: pages.length });
+      fileInput.value = '';
+      await saveAllToDB(); renderBook(); renderPageList();
+      const curName = books.find(b => b.id === currentBookId)?.name || '';
+      statusEl.textContent = `已追加 ${files.length} 页并保存到「${curName}」。`;
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      if (pages.length === 0 && !hasCover()) { statusEl.textContent = '没有内容可保存。'; return; }
+      try {
+        await saveAllToDB();
+        if (currentCoverBlob) await saveCoverToDB(currentBookId, currentCoverBlob);
+        statusEl.textContent = `✅ 已保存 ${pages.length} 页和封面到本地。下次打开会自动恢复。`;
+      } catch (e) { statusEl.textContent = '保存失败：' + e.message; }
+    });
+
+    zoomInBtn.addEventListener('click', () => { pageWidthMm = Math.min(pageWidthMm + 40, 600); bookContainer.style.height = Math.min(88 + (pageWidthMm - 320) / 20, 96) + 'vh'; renderBook(); });
+    zoomOutBtn.addEventListener('click', () => { pageWidthMm = Math.max(pageWidthMm - 40, 150); bookContainer.style.height = Math.max(88 - (320 - pageWidthMm) / 20, 60) + 'vh'; renderBook(); });
+
+    clearBtn.addEventListener('click', async () => {
+      const curName = books.find(b => b.id === currentBookId)?.name || '';
+      if (!confirm(`确定清空「${curName}」的所有页面？（封面不受影响）`)) return;
+      pages = []; await saveAllToDB(); renderBook(); renderPageList();
+      statusEl.textContent = '已清空当前手账页面。';
+    });
+
+    jumpBtn.addEventListener('click', () => {
+      const num = parseInt(jumpInput.value, 10);
+      if (isNaN(num) || num < 1 || num > pages.length) { statusEl.textContent = `请输入 1 到 ${pages.length} 之间的页码。`; return; }
+      if (book && typeof book.goToPage === 'function') {
+        const offset = hasCover() ? 1 : 0;
+        book.goToPage(num - 1 + offset, { instant: false });
+        statusEl.textContent = `已跳转到第 ${num} 页。`;
+      }
+    });
+
+    (async () => {
+      await openDB();
+      loadBooks(); loadToc();
+      renderBookTabs();
+      await loadCurrentBook();
+      renderToc();
+    })();
+  </script>
+</body>
+</html>
